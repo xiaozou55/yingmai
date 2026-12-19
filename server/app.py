@@ -117,17 +117,45 @@ def full_graph():
     for r in c.execute('''SELECT a_person_id a, b_person_id b, weight w,
                                  first_year f, last_year l FROM relation'''):
         g.add_edge(r['a'], r['b'], weight=r['w'], first=r['f'], last=r['l'])
+    # F11 的职务筛选要用的边属性：这段合作是怎么来的——同为演员 / 同为导演 / 演员×导演。
+    # 依据是 graph_node.role（每部电影前 10 位主演记 cast，导演记 director）。
+    # 在这里一次算完挂到边上，筛选时就不必回表；图本身是进程内缓存的，代价只付一次。
+    kinds = {}
+    for r in c.execute('''SELECT e.a_person_id a, e.b_person_id b, x.role ra, y.role rb
+                          FROM relation_evidence e
+                          JOIN graph_node x ON x.movie_id = e.movie_id AND x.person_id = e.a_person_id
+                          JOIN graph_node y ON y.movie_id = e.movie_id AND y.person_id = e.b_person_id'''):
+        pair = (r['ra'], r['rb'])
+        kind = ('both_director' if pair == ('director', 'director') else
+                'both_cast' if pair == ('cast', 'cast') else 'cast_director')
+        kinds.setdefault((r['a'], r['b']), set()).add(kind)
+    for (u, v), ks in kinds.items():
+        if g.has_edge(u, v):
+            g[u][v]['kinds'] = sorted(ks)
     c.close()
     return g
 
 
-def subgraph(min_weight=1, year_from=None, year_to=None, max_degree=None):
-    """按 F11 的筛选条件取子图。年份筛的是合作发生的年份区间是否有交集。"""
+JOB_FILTERS = {
+    'all': '全部关系',
+    'both_cast': '同为演员',
+    'both_director': '同为导演',
+    'cast_director': '演员 × 导演',
+}
+
+
+def subgraph(min_weight=1, year_from=None, year_to=None, max_degree=None, job='all'):
+    """按 F11 的筛选条件取子图：最低频次、年份、职务。
+
+    年份筛的是合作发生的年份区间是否有交集；job 筛的是这段合作的职务构成
+    （取值见 JOB_FILTERS），默认 'all' 不筛——老调用方不用改。
+    """
     g = full_graph()
     keep = [(u, v) for u, v, d in g.edges(data=True)
             if d['weight'] >= min_weight
             and (year_from is None or (d['last'] or 0) >= year_from)
-            and (year_to is None or (d['first'] or 9999) <= year_to)]
+            and (year_to is None or (d['first'] or 9999) <= year_to)
+            and (job == 'all' or job in (d.get('kinds') or ()))]
     h = g.edge_subgraph(keep).copy()
     h.remove_nodes_from([n for n in list(h.nodes) if h.degree(n) == 0])
     if max_degree:
@@ -146,7 +174,8 @@ def graph_payload(h, focus=None):
     return {
         'nodes': [node_brief(h, n) for n in h.nodes],
         'edges': [{'source': u, 'target': v, 'weight': d['weight'],
-                   'first': d.get('first'), 'last': d.get('last')}
+                   'first': d.get('first'), 'last': d.get('last'),
+                   'kinds': d.get('kinds') or []}
                   for u, v, d in h.edges(data=True)],
         'focus': focus,
     }
@@ -291,8 +320,12 @@ def api_movie(mid: int):
 @app.get('/api/graph')
 def api_graph(person_id: Optional[int] = None, hops: int = 1, min_weight: int = 1,
               year_from: Optional[int] = None, year_to: Optional[int] = None,
-              limit: int = 120, max_degree: Optional[int] = None):
-    h = subgraph(min_weight, year_from, year_to, max_degree)
+              limit: int = 120, max_degree: Optional[int] = None, job: str = 'all'):
+    """F07 合作图谱；年份 / 职务 / 最低频次三个筛选参数对应 F11 关系筛选。"""
+    if job not in JOB_FILTERS:
+        raise HTTPException(400, '职务筛选只能取：' +
+                            '、'.join(f'{k}（{v}）' for k, v in JOB_FILTERS.items()))
+    h = subgraph(min_weight, year_from, year_to, max_degree, job)
     if person_id is not None:
         if person_id not in h:
             raise HTTPException(404, '该人物在当前筛选条件下没有合作边')
@@ -312,7 +345,10 @@ def api_graph(person_id: Optional[int] = None, hops: int = 1, min_weight: int = 
     h.remove_nodes_from([n for n in list(h.nodes) if h.degree(n) == 0])
     payload = graph_payload(h, person_id)
     payload['truncated'] = h.number_of_nodes() >= limit
-    payload['total_in_scope'] = subgraph(min_weight, year_from, year_to, max_degree).number_of_nodes()
+    payload['job'] = job
+    payload['job_label'] = JOB_FILTERS[job]
+    payload['total_in_scope'] = subgraph(min_weight, year_from, year_to,
+                                         max_degree, job).number_of_nodes()
     return payload
 
 

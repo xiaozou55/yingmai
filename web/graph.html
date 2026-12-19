@@ -40,6 +40,13 @@
     <div class="field"><label for="mw">最低合作次数</label>
       <select id="mw"><option value="1">≥1 部</option><option value="2" selected>≥2 部</option>
         <option value="3">≥3 部</option><option value="5">≥5 部</option></select></div>
+    <div class="field"><label for="job">合作职务</label>
+      <select id="job">
+        <option value="all" selected>全部关系</option>
+        <option value="both_cast">同为演员</option>
+        <option value="both_director">同为导演</option>
+        <option value="cast_director">演员 × 导演</option>
+      </select></div>
     <div class="field"><label for="yf">年份</label>
       <div style="display:flex;gap:6px;align-items:center">
         <input id="yf" type="number" placeholder="1970" style="width:76px">
@@ -57,6 +64,7 @@
           <span><i style="background:var(--series-1)"></i>种子人物（八位跨代际演员）</span>
           <span><i style="background:var(--neutral)"></i>其他人物</span>
           <span style="color:var(--muted)">节点大小 = 合作者数量　连线粗细 = 共同作品数</span>
+          <span id="jobnote" style="color:var(--muted)"></span>
         </div>
       </div>
       <details class="tv" id="tv"><summary>表格视图</summary><div id="tvbody"></div></details>
@@ -99,8 +107,11 @@ async function draw() {
     const d = await api('/api/graph', {
       person_id: pid, hops: $('#hops').value, min_weight: $('#mw').value,
       year_from: $('#yf').value || undefined, year_to: $('#yt').value || undefined, limit: 150,
+      job: $('#job').value,
     });
     renderGraph(d);
+    // F11 筛选条件要写在图上：同一个中心人物换一种职务口径，图的含义完全不同
+    $('#jobnote').textContent = '职务口径：' + (d.job_label || '全部关系');
     const pid2 = d.focus;
     if (pid2) {
       const f = await api('/api/frequency/' + pid2, { limit: 15 });
@@ -211,6 +222,7 @@ $('#who').addEventListener('input', () => {
 });
 
 $('#go').onclick = draw;
+$('#job').onchange = draw;   // 职务是关系口径，换一下要立刻重画，不用再点「绘制」
 $('#who').addEventListener('keydown', e => { if (e.key === 'Enter') draw(); });
 
 $('#pathGo').onclick = async () => {
