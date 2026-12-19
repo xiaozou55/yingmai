@@ -461,7 +461,13 @@ def api_betweenness(min_weight: int = 2, top: int = 20):
     h = subgraph(min_weight)
     if h.number_of_nodes() < 3:
         return {'betweenness': []}
-    bc = nx.betweenness_centrality(h, weight=None, k=min(400, h.number_of_nodes()), seed=42)
+    # F15：这里走加权。同一组分析里 F14 的聚类已经是按合作频次加权的
+    # （greedy_modularity_communities(weight='weight')），F15 再用 weight=None 就成了
+    # 「一个看跳数、一个看合作次数」两个口径并存。
+    # weight='weight' 取 relation.weight（共同作品数），于是分数偏向长期高频合作的枢纽人物，
+    # 而不是偶然搭过一部戏的人——这是这次刻意选的口径，答辩要能说清为什么。
+    # k=400 抽样只是控住单次请求的耗时，代价是分数为近似值：两个口径都写进 algorithm 里。
+    bc = nx.betweenness_centrality(h, weight='weight', k=min(400, h.number_of_nodes()), seed=42)
     c = db()
     names = {r['id']: r['name'] for r in c.execute('SELECT id, name FROM person')}
     c.close()
@@ -469,8 +475,10 @@ def api_betweenness(min_weight: int = 2, top: int = 20):
     return {'min_weight': min_weight, 'nodes': h.number_of_nodes(), 'edges': h.number_of_edges(),
             'betweenness': [{'id': n, 'name': names.get(n), 'score': round(s, 6),
                              'degree': h.degree(n)} for n, s in ranked],
-            'algorithm': 'NetworkX betweenness_centrality（近似，抽样 400 源点）',
-            'note': '中介中心性表示该人物在样本网络中连接不同群体的程度，不代表行业地位'}
+            'weighted': True,
+            'algorithm': 'NetworkX betweenness_centrality（按共同作品数加权，近似抽样 400 源点）',
+            'note': '中介中心性表示该人物在样本网络中连接不同群体的程度，不代表行业地位；'
+                    '按合作频次加权后，枢纽人物排位会高于只合作过一两次的桥梁人物'}
 
 
 # ---------- F16 人物合作对比 ----------
