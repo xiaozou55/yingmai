@@ -1,0 +1,501 @@
+/* 影脉 · 共享样式 —— 「深色放映厅」
+   ------------------------------------------------------------------
+   配色分两档：深色是主档（影院黑 + 暗金），浅色是配套的暖纸档。
+   两档是同一套色相各自取步，不是把深色自动翻转。
+   深色那份值必须在「系统偏好」和「手动切换」两个作用域各写一遍，
+   自定义属性没法跨选择器共享——改色时两处要一起改。
+
+   图表分类槽（三槽，全对校验）：
+     深色 #b8822a 金 · #1fa89e 青 · #9085e9 紫
+     浅色 #96690f 金 · #00908c 青 · #6250d6 紫
+   经 validate_palette.js --pairs all 复核，浅深两档五项全过：
+   深色最差 CVD ΔE 11.9（门槛 8）、常视 19.1（门槛 15）；
+   浅色 CVD ΔE 14.0、常视 18.1。
+
+   文字对比度（WCAG 核算）：正文 ≥8:1，链接 ≥4.5:1，
+   实底强调块上的文字 ≥4.5:1，图形标记与轴标签 ≥3:1。
+
+   约定：系列色只用于「图形标记」。链接、状态文字走 --link / --ok
+   独立令牌，不借系列色当文字色——否则标记达标了、文字却可能读不清。
+   图表文字（轴、标签、提示框）一律黑体，衬线只用在页面标题上。 */
+
+:root {
+  color-scheme: light;
+
+  /* ---- 浅色 · 暖纸（跟随系统时的默认档） ---- */
+  --plane:          #f5f2ea;
+  --surface-1:      #fdfbf7;
+  --surface-2:      #efeade;
+
+  --text-primary:   #17140f;
+  --text-secondary: #55504a;
+  --muted:          #857f76;
+
+  --hairline:       #e6e0d3;
+  --baseline:       #c9c1b2;
+
+  --series-1:       #96690f;   /* 金 */
+  --series-2:       #00908c;   /* 青 */
+  --series-3:       #6250d6;   /* 紫 */
+  --neutral:        #857f76;   /* 去强调，不属于分类槽 */
+
+  --link:           #8a5f0a;   /* 链接 / 可交互文字 / 装饰线 */
+  --accent:         #96690f;   /* 实底强调：按钮、选中态、种子徽标 */
+  --on-accent:      #ffffff;   /* 强调底上的文字 */
+  --ok:             #0a6b67;
+  --err:            #c0392b;
+
+  --border:         rgba(23,20,15,.12);
+  --topline:        rgba(255,255,255,.9);   /* 卡片顶部高光：光源在上 */
+  --glow:           rgba(150,105,15,.07);   /* 页面底色里的暖光 */
+  --glow-2:         rgba(0,144,140,.05);
+  --shadow:         0 1px 2px rgba(60,48,20,.06), 0 6px 18px rgba(60,48,20,.06);
+  --grain:          .020;                   /* 胶片颗粒强度 */
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) {
+    color-scheme: dark;
+
+    /* ---- 深色放映厅 ---- */
+    --plane:          #0e0f12;
+    --surface-1:      #17181d;
+    --surface-2:      #1f2028;
+
+    --text-primary:   #ecebe6;
+    --text-secondary: #b5b1a6;
+    --muted:          #8b8781;
+
+    --hairline:       #24252c;
+    --baseline:       #34363f;
+
+    --series-1:       #b8822a;
+    --series-2:       #1fa89e;
+    --series-3:       #9085e9;
+    --neutral:        #8b8781;
+
+    --link:           #d9a441;
+    --accent:         #b8822a;
+    --on-accent:      #0e0f12;   /* 金底上压深色字，白字对比度不够 */
+    --ok:             #1fa89e;
+    --err:            #ff6b6b;
+
+    --border:         rgba(236,235,230,.13);
+    --topline:        rgba(255,255,255,.05);
+    --glow:           rgba(184,130,42,.10);
+    --glow-2:         rgba(31,168,158,.05);
+    --shadow:         0 1px 2px rgba(0,0,0,.5), 0 10px 30px rgba(0,0,0,.38);
+    --grain:          .034;
+  }
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  /* ---- 深色放映厅（与上面那份逐字一致） ---- */
+  --plane:          #0e0f12;
+  --surface-1:      #17181d;
+  --surface-2:      #1f2028;
+
+  --text-primary:   #ecebe6;
+  --text-secondary: #b5b1a6;
+  --muted:          #8b8781;
+
+  --hairline:       #24252c;
+  --baseline:       #34363f;
+
+  --series-1:       #b8822a;
+  --series-2:       #1fa89e;
+  --series-3:       #9085e9;
+  --neutral:        #8b8781;
+
+  --link:           #d9a441;
+  --accent:         #b8822a;
+  --on-accent:      #0e0f12;
+  --ok:             #1fa89e;
+  --err:            #ff6b6b;
+
+  --border:         rgba(236,235,230,.13);
+  --topline:        rgba(255,255,255,.05);
+  --glow:           rgba(184,130,42,.10);
+  --glow-2:         rgba(31,168,158,.05);
+  --shadow:         0 1px 2px rgba(0,0,0,.5), 0 10px 30px rgba(0,0,0,.38);
+  --grain:          .034;
+}
+
+/* 字体：正文黑体，页面标题衬线（本机已装思源宋体，不引外链） */
+:root {
+  --font-ui: system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+  --font-display: "Noto Serif SC", "Source Han Serif SC", "Songti SC",
+                  "STSong", "SimSun", serif;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+
+body {
+  color: var(--text-primary);
+  font: 14px/1.65 var(--font-ui);
+  background-color: var(--plane);
+  /* 两团很淡的暖光压在底色上：页面不再是一整片死平的白/黑 */
+  background-image:
+    radial-gradient(1120px 540px at 50% -14%, var(--glow), transparent 72%),
+    radial-gradient(880px 620px at 106% 4%, var(--glow-2), transparent 66%);
+  background-attachment: fixed;
+  background-repeat: no-repeat;
+}
+
+/* 胶片颗粒：垫在内容和底色之间，只在空白处显形，不糊文字 */
+body::before {
+  content: ''; position: fixed; inset: 0; z-index: 0; pointer-events: none;
+  opacity: var(--grain);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='150' height='150'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='150' height='150' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+::selection { background: var(--accent); color: var(--on-accent); }
+
+/* 滚动条：深色下系统默认那条白杠太扎眼 */
+* { scrollbar-color: var(--baseline) transparent; }
+::-webkit-scrollbar { width: 11px; height: 11px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb {
+  background: var(--baseline); border-radius: 8px;
+  border: 3px solid var(--plane); background-clip: padding-box;
+}
+::-webkit-scrollbar-thumb:hover { background: var(--muted); background-clip: padding-box; }
+
+/* ---------- 顶栏：放映机的横梁 ---------- */
+header.top {
+  position: sticky; top: 0; z-index: 20;
+  display: flex; align-items: center; gap: 18px; flex-wrap: wrap;
+  padding: 12px 22px;
+  background: color-mix(in srgb, var(--surface-1) 84%, transparent);
+  backdrop-filter: blur(14px) saturate(1.15);
+  border-bottom: 1px solid var(--hairline);
+}
+/* 底线中间透一段金色，两端收没 */
+header.top::after {
+  content: ''; position: absolute; left: 0; right: 0; bottom: -1px; height: 1px;
+  background: linear-gradient(90deg, transparent, var(--link), transparent);
+  opacity: .45; pointer-events: none;
+}
+header.top .brand {
+  font-family: var(--font-display);
+  font-size: 19px; font-weight: 700; letter-spacing: .1em;
+}
+header.top .brand a { color: var(--link); text-decoration: none; }
+header.top .brand span {
+  color: var(--muted); font-family: var(--font-ui);
+  font-weight: 400; font-size: 12.5px; letter-spacing: 0; margin-left: 9px;
+}
+nav.tabs { display: flex; gap: 4px; margin-left: auto; flex-wrap: wrap; }
+nav.tabs a {
+  padding: 6px 12px; border-radius: 7px; text-decoration: none;
+  color: var(--text-secondary); font-size: 13.5px;
+}
+nav.tabs a:hover { background: var(--surface-2); color: var(--text-primary); }
+nav.tabs a.on {
+  background: var(--accent); color: var(--on-accent); font-weight: 600;
+  box-shadow: 0 2px 10px color-mix(in srgb, var(--accent) 40%, transparent);
+}
+
+main { position: relative; z-index: 1; max-width: 1240px; margin: 0 auto; padding: 22px; }
+main.wide { max-width: none; padding: 0; }
+
+/* 页面标题：衬线 + 一道金色短杠 */
+h2.sec {
+  display: flex; align-items: center; gap: 10px;
+  font-family: var(--font-display);
+  font-size: 17px; font-weight: 700; letter-spacing: .06em;
+  margin: 30px 0 12px;
+}
+h2.sec::before {
+  content: ''; flex: 0 0 auto; width: 3px; height: 16px; border-radius: 2px;
+  background: linear-gradient(180deg, var(--link), color-mix(in srgb, var(--link) 30%, transparent));
+}
+h2.sec:first-child { margin-top: 6px; }
+
+p.hint { color: var(--muted); font-size: 12.5px; margin: 6px 0 0; }
+
+/* ---------- 卡片：幕布，顶上一道高光 ---------- */
+.card {
+  position: relative;
+  background: var(--surface-1);
+  border: 1px solid var(--hairline);
+  border-radius: 12px; padding: 16px 18px;
+  box-shadow: var(--shadow), inset 0 1px 0 var(--topline);
+}
+.card + .card { margin-top: 14px; }
+.card h3 {
+  margin: 0 0 12px; font-size: 13.5px; font-weight: 650;
+  letter-spacing: .02em; color: var(--text-primary);
+}
+.grid { display: grid; gap: 14px; }
+.grid.c2 { grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); }
+.grid.c3 { grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); }
+
+/* ---------- 统计块（数字就是图，不用一根柱子） ---------- */
+.kpis { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+.kpi {
+  position: relative; overflow: hidden;
+  background: linear-gradient(168deg,
+              color-mix(in srgb, var(--accent) 7%, var(--surface-1)), var(--surface-1) 62%);
+  border: 1px solid var(--hairline);
+  border-radius: 12px; padding: 14px 16px 14px 19px;
+  box-shadow: inset 0 1px 0 var(--topline);
+}
+.kpi::before {          /* 左侧金色刻度条 */
+  content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 3px;
+  background: linear-gradient(180deg, var(--link), color-mix(in srgb, var(--link) 15%, transparent));
+}
+.kpi .v {
+  font-family: var(--font-display);
+  font-size: 28px; font-weight: 700; line-height: 1.12; color: var(--link);
+}
+.kpi .k { color: var(--muted); font-size: 12.5px; margin-top: 4px; }
+
+/* ---------- 表单 ---------- */
+.filters {
+  display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end;
+  background: var(--surface-1); border: 1px solid var(--hairline);
+  border-radius: 12px; padding: 13px 16px; margin-bottom: 14px;
+  box-shadow: inset 0 1px 0 var(--topline);
+}
+.field { display: flex; flex-direction: column; gap: 4px; }
+.field label { font-size: 12px; color: var(--muted); letter-spacing: .02em; }
+input, select, button {
+  font: inherit; color: var(--text-primary);
+  background: var(--surface-2);
+  border: 1px solid var(--border); border-radius: 8px; padding: 7px 10px;
+}
+input::placeholder { color: var(--muted); }
+input:focus-visible, select:focus-visible {
+  outline: 2px solid var(--link); outline-offset: -1px;
+  background: var(--surface-1);
+}
+button { cursor: pointer; transition: background .14s, border-color .14s, color .14s; }
+button.primary {
+  background: var(--accent); color: var(--on-accent);
+  border-color: transparent; font-weight: 600;
+  box-shadow: 0 2px 12px color-mix(in srgb, var(--accent) 34%, transparent);
+}
+button.primary:hover { filter: brightness(1.1); }
+button.ghost { background: transparent; border-color: var(--border); }
+button.ghost:hover { background: var(--surface-2); border-color: var(--link); color: var(--link); }
+
+/* ---------- 表格 ---------- */
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--hairline); }
+th {
+  color: var(--muted); font-weight: 600; font-size: 11.5px;
+  letter-spacing: .06em; text-transform: uppercase;
+  border-bottom-color: var(--baseline);
+}
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+tbody tr { transition: background .12s; }
+tbody tr:hover { background: color-mix(in srgb, var(--accent) 6%, transparent); }
+a.link { color: var(--link); text-decoration: none; }
+a.link:hover { text-decoration: underline; text-underline-offset: 2px; }
+
+/* ---------- 结果列表 ---------- */
+.results { display: flex; flex-direction: column; gap: 8px; }
+.hit {
+  display: flex; gap: 12px; align-items: center; padding: 9px 12px;
+  border: 1px solid var(--hairline); border-radius: 10px;
+  background: var(--surface-1); text-decoration: none; color: inherit;
+  transition: border-color .14s, transform .14s, box-shadow .14s;
+}
+.hit:hover {
+  border-color: var(--link); transform: translateX(2px);
+  box-shadow: 0 3px 14px color-mix(in srgb, var(--accent) 18%, transparent);
+}
+.hit .name { font-weight: 600; }
+.hit .meta { color: var(--muted); font-size: 12.5px; }
+.hit .spacer { margin-left: auto; color: var(--muted); font-size: 12.5px; white-space: nowrap; }
+
+/* 图源取不到时的占位框（app.js 的 error 兜底会把失败 <img> 换成 .ph）。
+   显式给了宽高的（头像）用自身尺寸；只给宽的（海报）按 2:3 竖版撑开。 */
+.ph {
+  aspect-ratio: 2 / 3;
+  border-radius: 10px;
+  background:
+    linear-gradient(150deg, var(--surface-2), color-mix(in srgb, var(--accent) 12%, var(--surface-2)));
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+
+/* 头像 / 海报位：源图取不到时也要像「一格片框」，不是坏掉的灰块 */
+.avatar {
+  width: 40px; height: 40px; border-radius: 8px; object-fit: cover;
+  flex: 0 0 auto;
+  background:
+    linear-gradient(150deg, var(--surface-2), color-mix(in srgb, var(--accent) 10%, var(--surface-2)));
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+
+/* ---------- 图表容器（高度含轴标签带，避免内嵌滚动） ---------- */
+.chart { width: 100%; }
+.chart.h280 { height: 280px; }
+.chart.h340 { height: 340px; }
+.chart.h460 { height: 460px; }
+.chart.h620 { height: 620px; }
+
+/* ---------- 图例 ---------- */
+.legend {
+  display: flex; gap: 16px; flex-wrap: wrap; font-size: 12.5px;
+  color: var(--text-secondary); margin-top: 8px;
+}
+.legend i {
+  display: inline-block; width: 11px; height: 11px; border-radius: 3px;
+  margin-right: 6px; vertical-align: -1px;
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+
+/* ---------- 标签 / 徽标 ---------- */
+.tag {
+  display: inline-block; padding: 2px 9px; border-radius: 20px; font-size: 12px;
+  background: var(--surface-2); color: var(--text-secondary);
+  border: 1px solid var(--hairline);
+}
+.tag.seed {
+  background: var(--accent); color: var(--on-accent);
+  border-color: transparent; font-weight: 600;
+}
+
+.empty { color: var(--muted); padding: 30px 26px; text-align: center; font-size: 13px; }
+.loading { color: var(--muted); padding: 30px 26px; text-align: center; font-size: 13px; }
+.err { color: var(--err); padding: 14px; font-size: 13px; }
+
+/* 重新取数时保持上一次渲染，不闪骨架、不跳布局 */
+.stale { opacity: .5; transition: opacity .15s; }
+
+details.tv { margin-top: 10px; }
+details.tv summary { cursor: pointer; color: var(--muted); font-size: 12.5px; }
+details.tv summary:hover { color: var(--link); }
+details.tv table { margin-top: 8px; }
+
+footer.foot {
+  position: relative; z-index: 1;
+  color: var(--muted); font-size: 12px; text-align: center;
+  padding: 26px 22px 34px;
+  border-top: 1px solid var(--hairline); margin-top: 30px;
+}
+
+/* ---------- 登录态 ---------- */
+.authslot {
+  display: flex; gap: 10px; align-items: center; font-size: 13px;
+  padding-left: 10px; border-left: 1px solid var(--hairline);
+}
+.authslot a { color: var(--text-secondary); text-decoration: none; }
+.authslot a:hover { color: var(--link); }
+.authslot b { color: var(--link); font-variant-numeric: tabular-nums; }
+
+/* ---------- 收藏按钮（F06） ---------- */
+.favrow { display: inline-flex; gap: 6px; }
+button.fav {
+  font-size: 12.5px; padding: 5px 11px; border-radius: 20px;
+  background: transparent; border: 1px solid var(--border); color: var(--text-secondary);
+}
+button.fav:hover { border-color: var(--link); color: var(--link); }
+button.fav.on {
+  background: var(--accent); border-color: transparent;
+  color: var(--on-accent); font-weight: 600;
+}
+button.fav:disabled { opacity: .5; cursor: default; }
+
+/* ---------- 表单页 ---------- */
+.formcard { max-width: 380px; margin: 40px auto; }
+.formcard .field { margin-bottom: 12px; }
+.formcard input { width: 100%; }
+.formcard button.primary { width: 100%; padding: 9px; margin-top: 4px; }
+.formmsg { font-size: 13px; margin-top: 10px; min-height: 20px; }
+.formmsg.err { color: var(--err); }
+.formmsg.ok { color: var(--ok); }
+
+/* ---------- 登录 / 注册页 ---------- */
+body.auth {
+  background-color: var(--plane);
+  background-image: radial-gradient(900px 500px at 22% -10%, var(--glow), transparent 70%);
+}
+.authwrap { min-height: 100vh; display: grid; grid-template-columns: 1.15fr 1fr; }
+@media (max-width: 900px) { .authwrap { grid-template-columns: 1fr; } }
+
+/* 左：品牌区，用真实的合作图谱当背景 */
+.authbrand {
+  position: relative; overflow: hidden;
+  background: var(--surface-1); border-right: 1px solid var(--hairline);
+  display: flex; flex-direction: column; padding: 42px 46px 34px;
+}
+.authbrand::after {          /* 让图谱往右下淡出，不抢表单的注意力 */
+  content: ''; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(160deg, transparent 34%,
+              color-mix(in srgb, var(--surface-1) 88%, transparent) 74%,
+              var(--surface-1) 100%);
+}
+.authbrand .mark {
+  font-family: var(--font-display);
+  font-size: 32px; font-weight: 700; letter-spacing: .14em; color: var(--link);
+}
+/* 注意别叫 .tag —— 全局的 .tag 是徽标样式，会把它渲染成一个灰底药丸 */
+.authbrand .tagline { color: var(--text-secondary); font-size: 14.5px; margin: 8px 0 0; }
+.authbrand .fig { flex: 1; min-height: 300px; margin: 16px -26px 0; }
+.authbrand .fact {
+  position: relative; z-index: 2; font-size: 13px; color: var(--text-secondary);
+  border-left: 2px solid var(--link); padding-left: 11px; margin: 0 0 18px;
+}
+.authbrand .fact b { color: var(--text-primary); }
+.authstats { position: relative; z-index: 2; display: flex; gap: 26px; flex-wrap: wrap; }
+.authstats div { font-size: 12px; color: var(--muted); }
+.authstats b {
+  display: block; font-family: var(--font-display);
+  font-size: 21px; font-weight: 700; color: var(--text-primary);
+}
+
+/* 右：表单区 */
+.authform {
+  display: flex; flex-direction: column; justify-content: center;
+  padding: 42px 46px; max-width: 520px; width: 100%; margin: 0 auto;
+}
+.authform h2 { font-family: var(--font-display); font-size: 20px; margin: 0 0 4px; }
+.authform .sub { color: var(--muted); font-size: 13px; margin: 0 0 22px; }
+
+.modes {
+  display: flex; gap: 4px; background: var(--surface-2);
+  border: 1px solid var(--hairline); border-radius: 10px; padding: 4px; margin-bottom: 20px;
+}
+.modes button {
+  flex: 1; border: 0; background: transparent; color: var(--text-secondary);
+  padding: 8px; border-radius: 7px; font-size: 14px;
+}
+.modes button.on {
+  background: var(--accent); color: var(--on-accent);
+  font-weight: 600; box-shadow: 0 2px 10px color-mix(in srgb, var(--accent) 30%, transparent);
+}
+
+.authform .field { margin-bottom: 14px; }
+.authform input { width: 100%; padding: 10px 12px; }
+.pwwrap { position: relative; }
+.pwwrap input { padding-right: 58px; }
+.pwwrap .eye {
+  position: absolute; right: 4px; top: 50%; transform: translateY(-50%);
+  border: 0; background: transparent; color: var(--muted); font-size: 12.5px;
+  padding: 6px 10px; border-radius: 6px;
+}
+.pwwrap .eye:hover { color: var(--link); background: var(--surface-2); }
+.authform button.primary { width: 100%; padding: 11px; margin-top: 6px; font-size: 14.5px; }
+.authform .msg { font-size: 13px; margin-top: 12px; min-height: 20px; }
+.authform .msg.err { color: var(--err); }
+.authform .msg.ok { color: var(--ok); }
+.authform .alt {
+  margin-top: 26px; padding-top: 18px; border-top: 1px solid var(--hairline);
+  font-size: 13px; color: var(--muted);
+}
+.authform .alt a { color: var(--link); text-decoration: none; }
+.authform .alt a:hover { text-decoration: underline; }
+.authform .tip { font-size: 12px; color: var(--muted); margin-top: 14px; }
+
+.themebtn {
+  position: fixed; top: 16px; right: 18px; z-index: 5;
+  border: 1px solid var(--border); background: var(--surface-1);
+  color: var(--text-secondary); border-radius: 8px; padding: 6px 11px; font-size: 13px;
+}
+.themebtn:hover { color: var(--link); border-color: var(--link); }
