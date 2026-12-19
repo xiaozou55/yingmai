@@ -592,10 +592,33 @@ def api_recommend(pid: int, limit: int = 12, u=Depends(current_user)):
 # ---------- F27 质量清单 ----------
 @app.get('/api/quality')
 def api_quality():
+    """F27 质量清单：读 pipeline/build.py quality 落盘的结构化报告。
+
+    检测逻辑只有一份，在数据管线里；这个接口只负责把报告端给管理页，
+    所以这里不重复写 SQL——否则两处口径迟早会对不上。
+    报告落在 _work/quality.json（该目录被 .gitignore 排除），新环境要先跑一次生成命令。
+    """
     p = os.path.join(ROOT, '_work', 'quality.json')
-    if os.path.exists(p):
-        return json.load(open(p, encoding='utf-8'))
-    return {'note': '尚未生成，先运行 python pipeline/build.py quality'}
+    if not os.path.exists(p):
+        return {'available': False, 'path': '_work/quality.json',
+                'command': 'python pipeline/build.py quality',
+                'note': '还没有质量报告。在项目根目录运行 python pipeline/build.py quality 生成，'
+                        '然后刷新本页即可看到清单。'}
+    try:
+        with open(p, encoding='utf-8') as f:
+            rep = json.load(f)
+    except Exception as e:
+        return {'available': False, 'path': '_work/quality.json',
+                'command': 'python pipeline/build.py quality',
+                'error': f'{type(e).__name__}: {e}',
+                'note': '质量报告读不出来（可能上次生成中途被打断），重新运行一次生成命令即可。'}
+    mt = os.path.getmtime(p)
+    rep['available'] = True
+    rep['path'] = '_work/quality.json'
+    rep['file_time'] = datetime.datetime.fromtimestamp(mt).isoformat(timespec='seconds')
+    rep['age_seconds'] = max(0, int((datetime.datetime.now()
+                                     - datetime.datetime.fromtimestamp(mt)).total_seconds()))
+    return rep
 
 
 # ================= F01 账号管理 · F06 收藏片单 · F29 操作日志 =================

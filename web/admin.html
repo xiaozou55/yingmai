@@ -19,6 +19,16 @@
   </div>
   <div class="card"><div id="corr"></div></div>
 
+  <h2 class="sec">数据质量</h2>
+  <p class="hint">检测在数据管线里跑（<code>python pipeline/build.py quality</code>），结果落成
+    <code>_work/quality.json</code>；本页只读展示。<b>关系规则</b>那几项必须为 0，
+    其余是数据源已知情况和样本范围，用来解释"为什么这批数据能代表华语片 200 部"。</p>
+  <div class="filters">
+    <button class="primary" id="qrefresh">重新读取</button>
+    <span class="hint" id="qmeta" style="margin-left:auto"></span>
+  </div>
+  <div class="card"><div id="quality"></div></div>
+
   <h2 class="sec">数据备份</h2>
   <p class="hint">快照含数据库副本与清单（行数、校验和）。<b>恢复走命令行</b>：服务本身占着数据库，边跑边覆盖自己不安全。</p>
   <div class="filters">
@@ -143,6 +153,40 @@ async function loadSyncs() {
   } catch (e) { failed($('#syncs'), e); }
 }
 loadSyncs();
+
+/* ---------- F27 质量清单 ---------- */
+const QLEVEL = { ok: '通过', warn: '待处理', info: '说明' };
+async function loadQuality() {
+  loading($('#quality'));
+  try {
+    const d = await api('/api/quality');
+    if (!d.available) {
+      $('#qmeta').textContent = '';
+      return show($('#quality'), `<div class="empty">${esc(d.note || '暂无质量报告')}
+        <div style="margin-top:8px">在项目根目录运行
+          <code>${esc(d.command || 'python pipeline/build.py quality')}</code></div></div>`);
+    }
+    const warns = (d.issues || []).length;
+    $('#qmeta').textContent =
+      `${d.generated_at || ''} 生成　·　${warns ? warns + ' 类问题' : '全部检查通过'}`;
+    show($('#quality'), (d.groups || []).map(g => `
+      <h3 style="margin:14px 0 6px">${esc(g.title)}</h3>
+      <table><thead><tr><th>检查项</th><th class="num">数量</th><th>说明</th><th>判定</th></tr></thead>
+        <tbody>${g.checks.map(c => `<tr>
+          <td>${esc(c.name)}</td>
+          <td class="num">${c.count == null ? '—' : c.count}</td>
+          <td>${esc(c.detail || '—')}</td>
+          <td><span class="tag">${QLEVEL[c.level] || esc(c.level || '')}</span></td></tr>`).join('')}
+        </tbody></table>`).join('') +
+      `<p class="hint">报告文件 <code>${esc(d.path || '_work/quality.json')}</code>　·　生成于
+        ${esc(d.file_time || '')}（约 ${Math.round((d.age_seconds || 0) / 60)} 分钟前）　·　样本
+        ${d.sample && d.sample.movies != null ? d.sample.movies + ' 部电影（' + d.sample.year_from +
+          '–' + d.sample.year_to + '）' : '—'}。检测口径与报告同源，改检查项请改
+        <code>pipeline/build.py</code> 的 <code>cmd_quality()</code>。</p>`);
+  } catch (e) { failed($('#quality'), e); }
+}
+$('#qrefresh').onclick = loadQuality;
+loadQuality();
 
 /* ---------- F29 我的操作记录 ---------- */
 async function loadMyLog() {
