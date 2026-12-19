@@ -22,6 +22,21 @@
 
   <h2 class="sec">操作记录</h2>
   <div class="card"><div id="log"></div></div>
+
+  <h2 class="sec">账号安全 · 修改密码</h2>
+  <p class="hint">改完密码后，这个账号<b>已经登录过的所有地方</b>都会失效，需要用新密码重新登录一次。</p>
+  <div class="card">
+    <div class="filters">
+      <div class="field"><label for="oldpw">旧密码</label>
+        <input type="password" id="oldpw" autocomplete="current-password"></div>
+      <div class="field"><label for="newpw">新密码</label>
+        <input type="password" id="newpw" autocomplete="new-password"></div>
+      <div class="field"><label for="newpw2">确认新密码</label>
+        <input type="password" id="newpw2" autocomplete="new-password"></div>
+      <button class="primary" id="pwgo">修改密码</button>
+    </div>
+    <div class="formmsg" id="pwmsg">新密码至少 6 位，改完请用新密码重新登录。</div>
+  </div>
 </main>
 <footer class="foot" id="foot"></footer>
 
@@ -72,6 +87,35 @@ async function loadLog() {
 }
 
 $('#go').onclick = load;
+
+/* F01 修改密码：校验在前后端各做一遍，前端这遍只是为了少一次往返 */
+function pwSay(text, cls) {
+  const m = $('#pwmsg');
+  m.className = 'formmsg' + (cls ? ' ' + cls : '');
+  m.textContent = text;
+}
+
+async function changePassword() {
+  const o = $('#oldpw').value, n = $('#newpw').value, n2 = $('#newpw2').value;
+  if (n.length < 6) return pwSay('新密码至少 6 位。', 'err');
+  if (n !== n2) return pwSay('两次输入的新密码不一致。', 'err');
+  if (n === o) return pwSay('新密码不能和旧密码相同。', 'err');
+  const btn = $('#pwgo');
+  btn.disabled = true;
+  try {
+    const d = await apiAuth('/api/auth/password', {
+      method: 'POST', body: { old_password: o, new_password: n },
+    });
+    auth.token = '';                       // 本地这个 token 已经被服务端删掉了
+    pwSay(`密码已修改，本次失效 ${d.sessions_revoked} 个登录会话。正在跳回登录页…`, 'ok');
+    setTimeout(() => { location.href = 'login.html?next=' + encodeURIComponent('favorites.html'); }, 1400);
+  } catch (e) {
+    btn.disabled = false;
+    pwSay('修改失败：' + e.message, 'err');
+  }
+}
+$('#pwgo').onclick = changePassword;
+
 load();
 loadLog();
 </script>

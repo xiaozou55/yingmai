@@ -669,6 +669,12 @@ class FavBody(BaseModel):
     list_type: str = 'want'          # want / seen
 
 
+class PasswordBody(BaseModel):
+    # 与注册同一套长度约束：旧密码要校验，新密码要走同一套哈希
+    old_password: str = Field(min_length=6, max_length=128)
+    new_password: str = Field(min_length=6, max_length=128)
+
+
 @app.post('/api/auth/register')
 def api_register(body: Credentials):
     c = db()
@@ -719,6 +725,33 @@ def api_logout(authorization: Optional[str] = Header(None)):
         c.execute('DELETE FROM session WHERE token=?', (authorization[7:].strip(),))
         c.commit(); c.close()
     return {'ok': True}
+
+
+# ---------- F01 修改密码 ----------
+@app.post('/api/auth/password')
+def api_change_password(body: PasswordBody, u=Depends(require_user)):
+    """改密码（F01）。三条规矩：
+
+    1. 旧密码必须校验——否则拿到一个 token 就能永久改掉别人的密码；
+    2. 新密码走注册时那套 hash_pw()，不另起炉灶；
+    3. 改完把该用户**所有** session 行删掉，强制重新登录：密码改了还留着的旧 token，
+       等于密码没改（丢掉的设备照样能用）。这也是本次修改返回 sessions_revoked 的原因。
+    """
+    if body.old_password == body.new_password:
+        raise HTTPException(400, '新密码不能和旧密码相同')
+    c = db()
+    r = c.execute('SELECT * FROM app_user WHERE id=?', (u['id'],)).fetchone()
+    if not r:
+        c.close(); raise HTTPException(401, '登录状态已失效，请重新登录')
+    got, _ = hash_pw(body.old_password, r['salt'])
+    if not secrets.compare_digest(got, r['password_hash']):
+        c.close(); raise HTTPException(401, '旧密码不正确')
+    pw_hash, salt = hash_pw(body.new_password)
+    c.execute('UPDATE app_user SET password_hash=?, salt=? WHERE id=?', (pw_hash, salt, u['id']))
+    revoked = c.execute('DELETE FROM session WHERE user_id=?', (u['id'],)).rowcount
+    c.commit(); c.close()
+    audit(u['id'], 'password_change', f'{r["username"]}，同时失效 {revoked} 个会话')
+    return {'ok': True, 'sessions_revoked': revoked}
 
 
 @app.get('/api/me')
