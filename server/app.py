@@ -117,17 +117,45 @@ def full_graph():
     for r in c.execute('''SELECT a_person_id a, b_person_id b, weight w,
                                  first_year f, last_year l FROM relation'''):
         g.add_edge(r['a'], r['b'], weight=r['w'], first=r['f'], last=r['l'])
+    # F11 的职务筛选要用的边属性：这段合作是怎么来的——同为演员 / 同为导演 / 演员×导演。
+    # 依据是 graph_node.role（每部电影前 10 位主演记 cast，导演记 director）。
+    # 在这里一次算完挂到边上，筛选时就不必回表；图本身是进程内缓存的，代价只付一次。
+    kinds = {}
+    for r in c.execute('''SELECT e.a_person_id a, e.b_person_id b, x.role ra, y.role rb
+                          FROM relation_evidence e
+                          JOIN graph_node x ON x.movie_id = e.movie_id AND x.person_id = e.a_person_id
+                          JOIN graph_node y ON y.movie_id = e.movie_id AND y.person_id = e.b_person_id'''):
+        pair = (r['ra'], r['rb'])
+        kind = ('both_director' if pair == ('director', 'director') else
+                'both_cast' if pair == ('cast', 'cast') else 'cast_director')
+        kinds.setdefault((r['a'], r['b']), set()).add(kind)
+    for (u, v), ks in kinds.items():
+        if g.has_edge(u, v):
+            g[u][v]['kinds'] = sorted(ks)
     c.close()
     return g
 
 
-def subgraph(min_weight=1, year_from=None, year_to=None, max_degree=None):
-    """按 F11 的筛选条件取子图。年份筛的是合作发生的年份区间是否有交集。"""
+JOB_FILTERS = {
+    'all': '全部关系',
+    'both_cast': '同为演员',
+    'both_director': '同为导演',
+    'cast_director': '演员 × 导演',
+}
+
+
+def subgraph(min_weight=1, year_from=None, year_to=None, max_degree=None, job='all'):
+    """按 F11 的筛选条件取子图：最低频次、年份、职务。
+
+    年份筛的是合作发生的年份区间是否有交集；job 筛的是这段合作的职务构成
+    （取值见 JOB_FILTERS），默认 'all' 不筛——老调用方不用改。
+    """
     g = full_graph()
     keep = [(u, v) for u, v, d in g.edges(data=True)
             if d['weight'] >= min_weight
             and (year_from is None or (d['last'] or 0) >= year_from)
-            and (year_to is None or (d['first'] or 9999) <= year_to)]
+            and (year_to is None or (d['first'] or 9999) <= year_to)
+            and (job == 'all' or job in (d.get('kinds') or ()))]
     h = g.edge_subgraph(keep).copy()
     h.remove_nodes_from([n for n in list(h.nodes) if h.degree(n) == 0])
     if max_degree:
@@ -146,7 +174,8 @@ def graph_payload(h, focus=None):
     return {
         'nodes': [node_brief(h, n) for n in h.nodes],
         'edges': [{'source': u, 'target': v, 'weight': d['weight'],
-                   'first': d.get('first'), 'last': d.get('last')}
+                   'first': d.get('first'), 'last': d.get('last'),
+                   'kinds': d.get('kinds') or []}
                   for u, v, d in h.edges(data=True)],
         'focus': focus,
     }
@@ -291,8 +320,12 @@ def api_movie(mid: int):
 @app.get('/api/graph')
 def api_graph(person_id: Optional[int] = None, hops: int = 1, min_weight: int = 1,
               year_from: Optional[int] = None, year_to: Optional[int] = None,
-              limit: int = 120, max_degree: Optional[int] = None):
-    h = subgraph(min_weight, year_from, year_to, max_degree)
+              limit: int = 120, max_degree: Optional[int] = None, job: str = 'all'):
+    """F07 合作图谱；年份 / 职务 / 最低频次三个筛选参数对应 F11 关系筛选。"""
+    if job not in JOB_FILTERS:
+        raise HTTPException(400, '职务筛选只能取：' +
+                            '、'.join(f'{k}（{v}）' for k, v in JOB_FILTERS.items()))
+    h = subgraph(min_weight, year_from, year_to, max_degree, job)
     if person_id is not None:
         if person_id not in h:
             raise HTTPException(404, '该人物在当前筛选条件下没有合作边')
@@ -312,7 +345,10 @@ def api_graph(person_id: Optional[int] = None, hops: int = 1, min_weight: int = 
     h.remove_nodes_from([n for n in list(h.nodes) if h.degree(n) == 0])
     payload = graph_payload(h, person_id)
     payload['truncated'] = h.number_of_nodes() >= limit
-    payload['total_in_scope'] = subgraph(min_weight, year_from, year_to, max_degree).number_of_nodes()
+    payload['job'] = job
+    payload['job_label'] = JOB_FILTERS[job]
+    payload['total_in_scope'] = subgraph(min_weight, year_from, year_to,
+                                         max_degree, job).number_of_nodes()
     return payload
 
 
@@ -461,7 +497,13 @@ def api_betweenness(min_weight: int = 2, top: int = 20):
     h = subgraph(min_weight)
     if h.number_of_nodes() < 3:
         return {'betweenness': []}
-    bc = nx.betweenness_centrality(h, weight=None, k=min(400, h.number_of_nodes()), seed=42)
+    # F15：这里走加权。同一组分析里 F14 的聚类已经是按合作频次加权的
+    # （greedy_modularity_communities(weight='weight')），F15 再用 weight=None 就成了
+    # 「一个看跳数、一个看合作次数」两个口径并存。
+    # weight='weight' 取 relation.weight（共同作品数），于是分数偏向长期高频合作的枢纽人物，
+    # 而不是偶然搭过一部戏的人——这是这次刻意选的口径，答辩要能说清为什么。
+    # k=400 抽样只是控住单次请求的耗时，代价是分数为近似值：两个口径都写进 algorithm 里。
+    bc = nx.betweenness_centrality(h, weight='weight', k=min(400, h.number_of_nodes()), seed=42)
     c = db()
     names = {r['id']: r['name'] for r in c.execute('SELECT id, name FROM person')}
     c.close()
@@ -469,8 +511,10 @@ def api_betweenness(min_weight: int = 2, top: int = 20):
     return {'min_weight': min_weight, 'nodes': h.number_of_nodes(), 'edges': h.number_of_edges(),
             'betweenness': [{'id': n, 'name': names.get(n), 'score': round(s, 6),
                              'degree': h.degree(n)} for n, s in ranked],
-            'algorithm': 'NetworkX betweenness_centrality（近似，抽样 400 源点）',
-            'note': '中介中心性表示该人物在样本网络中连接不同群体的程度，不代表行业地位'}
+            'weighted': True,
+            'algorithm': 'NetworkX betweenness_centrality（按共同作品数加权，近似抽样 400 源点）',
+            'note': '中介中心性表示该人物在样本网络中连接不同群体的程度，不代表行业地位；'
+                    '按合作频次加权后，枢纽人物排位会高于只合作过一两次的桥梁人物'}
 
 
 # ---------- F16 人物合作对比 ----------
@@ -592,10 +636,33 @@ def api_recommend(pid: int, limit: int = 12, u=Depends(current_user)):
 # ---------- F27 质量清单 ----------
 @app.get('/api/quality')
 def api_quality():
+    """F27 质量清单：读 pipeline/build.py quality 落盘的结构化报告。
+
+    检测逻辑只有一份，在数据管线里；这个接口只负责把报告端给管理页，
+    所以这里不重复写 SQL——否则两处口径迟早会对不上。
+    报告落在 _work/quality.json（该目录被 .gitignore 排除），新环境要先跑一次生成命令。
+    """
     p = os.path.join(ROOT, '_work', 'quality.json')
-    if os.path.exists(p):
-        return json.load(open(p, encoding='utf-8'))
-    return {'note': '尚未生成，先运行 python pipeline/build.py quality'}
+    if not os.path.exists(p):
+        return {'available': False, 'path': '_work/quality.json',
+                'command': 'python pipeline/build.py quality',
+                'note': '还没有质量报告。在项目根目录运行 python pipeline/build.py quality 生成，'
+                        '然后刷新本页即可看到清单。'}
+    try:
+        with open(p, encoding='utf-8') as f:
+            rep = json.load(f)
+    except Exception as e:
+        return {'available': False, 'path': '_work/quality.json',
+                'command': 'python pipeline/build.py quality',
+                'error': f'{type(e).__name__}: {e}',
+                'note': '质量报告读不出来（可能上次生成中途被打断），重新运行一次生成命令即可。'}
+    mt = os.path.getmtime(p)
+    rep['available'] = True
+    rep['path'] = '_work/quality.json'
+    rep['file_time'] = datetime.datetime.fromtimestamp(mt).isoformat(timespec='seconds')
+    rep['age_seconds'] = max(0, int((datetime.datetime.now()
+                                     - datetime.datetime.fromtimestamp(mt)).total_seconds()))
+    return rep
 
 
 # ================= F01 账号管理 · F06 收藏片单 · F29 操作日志 =================
@@ -669,6 +736,12 @@ class FavBody(BaseModel):
     list_type: str = 'want'          # want / seen
 
 
+class PasswordBody(BaseModel):
+    # 与注册同一套长度约束：旧密码要校验，新密码要走同一套哈希
+    old_password: str = Field(min_length=6, max_length=128)
+    new_password: str = Field(min_length=6, max_length=128)
+
+
 @app.post('/api/auth/register')
 def api_register(body: Credentials):
     c = db()
@@ -719,6 +792,33 @@ def api_logout(authorization: Optional[str] = Header(None)):
         c.execute('DELETE FROM session WHERE token=?', (authorization[7:].strip(),))
         c.commit(); c.close()
     return {'ok': True}
+
+
+# ---------- F01 修改密码 ----------
+@app.post('/api/auth/password')
+def api_change_password(body: PasswordBody, u=Depends(require_user)):
+    """改密码（F01）。三条规矩：
+
+    1. 旧密码必须校验——否则拿到一个 token 就能永久改掉别人的密码；
+    2. 新密码走注册时那套 hash_pw()，不另起炉灶；
+    3. 改完把该用户**所有** session 行删掉，强制重新登录：密码改了还留着的旧 token，
+       等于密码没改（丢掉的设备照样能用）。这也是本次修改返回 sessions_revoked 的原因。
+    """
+    if body.old_password == body.new_password:
+        raise HTTPException(400, '新密码不能和旧密码相同')
+    c = db()
+    r = c.execute('SELECT * FROM app_user WHERE id=?', (u['id'],)).fetchone()
+    if not r:
+        c.close(); raise HTTPException(401, '登录状态已失效，请重新登录')
+    got, _ = hash_pw(body.old_password, r['salt'])
+    if not secrets.compare_digest(got, r['password_hash']):
+        c.close(); raise HTTPException(401, '旧密码不正确')
+    pw_hash, salt = hash_pw(body.new_password)
+    c.execute('UPDATE app_user SET password_hash=?, salt=? WHERE id=?', (pw_hash, salt, u['id']))
+    revoked = c.execute('DELETE FROM session WHERE user_id=?', (u['id'],)).rowcount
+    c.commit(); c.close()
+    audit(u['id'], 'password_change', f'{r["username"]}，同时失效 {revoked} 个会话')
+    return {'ok': True, 'sessions_revoked': revoked}
 
 
 @app.get('/api/me')

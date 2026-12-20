@@ -131,25 +131,48 @@ def cmd_stats():
     c.close()
 
 
-def cmd_quality():
+def cmd_quality(write=True):
+    """F27 质量检测：跑一遍检查，打印清单，并把结构化报告落盘成 _work/quality.json。
+
+    打印面（给人看的）和管理页（/api/quality 消费的）来自同一次扫描，
+    避免出现"报告说没问题、页面看的是另一次结果"。
+    落盘目录 _work/ 被 .gitignore 排除，所以新环境要先跑一次本命令。
+    """
     c = conn()
     q = lambda s: c.execute(s).fetchone()[0]
     issues = []
+    groups = []
+    sample = {}
+    cur = {'checks': []}
+
+    def group(title):
+        nonlocal cur
+        log(('\n' if groups else '') + f'【{len(groups) + 1}】{title}')
+        cur = {'title': title, 'checks': []}
+        groups.append(cur)
+
+    def note(text, name=None, detail=''):
+        """只记录不判定的事项（口径提示、样本规模），在管理页里按 info 显示。"""
+        log(f'  ℹ {text}')
+        cur['checks'].append({'name': name or text, 'count': None,
+                              'detail': detail, 'level': 'info'})
 
     def chk(name, n, detail=''):
         flag = '✓' if n == 0 else '!'
         log(f'  {flag} {name:34s} {n:6d}  {detail}')
+        cur['checks'].append({'name': name, 'count': int(n), 'detail': detail,
+                              'level': 'warn' if n else 'ok'})
         if n:
             issues.append((name, n, detail))
 
-    log('【1】完整性')
+    group('完整性')
     chk('电影缺发行年份', q("SELECT COUNT(*) FROM movie WHERE release_year IS NULL"))
     chk('电影缺中文标题', q("SELECT COUNT(*) FROM movie WHERE title IS NULL OR title=''"))
     chk('人物缺姓名', q("SELECT COUNT(*) FROM person WHERE name IS NULL OR name=''"))
     chk('演职员缺人物 ID', q("SELECT COUNT(*) FROM credit WHERE person_id IS NULL"))
     chk('cast 缺番位 order', q("SELECT COUNT(*) FROM credit WHERE credit_type='cast' AND billing_order IS NULL"))
 
-    log('\n【2】关系规则（应为 0）')
+    group('关系规则（应为 0）')
     chk('自连接边', q('SELECT COUNT(*) FROM relation WHERE a_person_id = b_person_id'))
     chk('无向边未归一（a 未小于 b）', q('SELECT COUNT(*) FROM relation WHERE a_person_id >= b_person_id'))
     chk('重复边（同一对出现多行）', q('''SELECT COUNT(*) FROM (
@@ -159,7 +182,7 @@ def cmd_quality():
             SELECT a_person_id,b_person_id,movie_id,COUNT(*) n FROM relation_evidence
             GROUP BY 1,2,3 HAVING n>1)'''))
 
-    log('\n【3】一致性')
+    group('一致性')
     chk('证据引用了不存在的电影', q('''SELECT COUNT(*) FROM relation_evidence e
             WHERE NOT EXISTS (SELECT 1 FROM movie m WHERE m.id=e.movie_id)'''))
     chk('合作边无对应证据', q('''SELECT COUNT(*) FROM relation r
@@ -173,26 +196,49 @@ def cmd_quality():
             WHERE NOT EXISTS (SELECT 1 FROM relation r
                               WHERE r.a_person_id=g.person_id OR r.b_person_id=g.person_id)'''))
 
-    log('\n【4】数据源已知问题')
+    group('数据源已知问题')
     langs = dict(c.execute('SELECT original_language, COUNT(*) FROM movie GROUP BY 1').fetchall())
-    log(f'  语言码分布：{langs}')
+    note(f'语言码分布：{langs}', '语言码分布', '、'.join(f'{k or "NULL"} {v} 部' for k, v in sorted(langs.items(), key=lambda x: -x[1])))
     odd = [k for k in langs if k not in ('zh', 'cn')]
     chk('出现 zh/cn 之外的语言码', len(odd), str(odd))
     chk('重复电影 ID', q('SELECT COUNT(*) FROM (SELECT id FROM movie GROUP BY id HAVING COUNT(*)>1)'))
     chk('重复人物 ID', q('SELECT COUNT(*) FROM (SELECT id FROM person GROUP BY id HAVING COUNT(*)>1)'))
     dup_name = q('''SELECT COUNT(*) FROM (SELECT name FROM person
                      WHERE name IS NOT NULL GROUP BY name HAVING COUNT(*)>1)''')
-    log(f'  ℹ 同名不同 ID 的人物：{dup_name} 组（按 ID 关联，不合并，仅作提示）')
+    note(f'同名不同 ID 的人物：{dup_name} 组（按 ID 关联，不合并，仅作提示）',
+         '同名不同 ID 的人物', f'{dup_name} 组，按 ID 关联、不合并')
 
-    log('\n【5】样本范围')
+    group('样本范围')
     r = c.execute('SELECT MIN(release_year) a, MAX(release_year) b, COUNT(*) n FROM movie').fetchone()
     log(f"  电影 {r['n']} 部，年份 {r['a']}–{r['b']}")
+    sample.update(movies=r['n'], year_from=r['a'], year_to=r['b'], languages=langs)
+    cur['checks'].append({'name': '样本电影数', 'count': int(r['n']),
+                          'detail': f"年份 {r['a']}–{r['b']}", 'level': 'info'})
     hits = c.execute('SELECT seed_hits, COUNT(*) n FROM movie GROUP BY 1 ORDER BY 1 DESC').fetchall()
-    log('  种子命中数分布：' + '、'.join(f"{h['seed_hits']}粒 {h['n']}部" for h in hits))
+    hit_text = '、'.join(f"{h['seed_hits']}粒 {h['n']}部" for h in hits)
+    log('  种子命中数分布：' + hit_text)
+    sample['seed_hits'] = [{'hits': h['seed_hits'], 'movies': h['n']} for h in hits]
+    note('种子命中数分布：' + hit_text, '种子命中数分布', hit_text)
 
     log(f'\n{"="*54}')
-    log(f'共 {len(issues)} 类问题' if issues else '全部检查通过')
+    verdict = f'共 {len(issues)} 类问题' if issues else '全部检查通过'
+    log(verdict)
     c.close()
+
+    report = {'schema': 1, 'generated_at': NOW(), 'generator': 'pipeline/build.py quality',
+              'db': os.path.basename(DB),
+              'scope': '华语片（original_language zh/cn）· 每部前 10 主演 + 导演',
+              'groups': groups, 'sample': sample,
+              'issue_kinds': len(issues), 'issue_rows': sum(n for _, n, _ in issues),
+              'issues': [{'name': n, 'count': k, 'detail': d} for n, k, d in issues],
+              'verdict': verdict}
+    if write:
+        out = os.path.join(ROOT, '_work', 'quality.json')
+        os.makedirs(os.path.dirname(out), exist_ok=True)
+        with open(out, 'w', encoding='utf-8') as f:
+            json.dump(report, f, ensure_ascii=False, indent=1)
+        log(f'结构化报告已写入 {os.path.relpath(out, ROOT)}')
+    return report
 
 
 def cmd_export(min_weight=1):
